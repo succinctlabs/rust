@@ -14,8 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # https://github.com/actions/runner-images/issues/13046
-          - os: macos-14
+          - os: macos-15
             triple: aarch64-apple-darwin
           - os: macos-15-intel
             triple: x86_64-apple-darwin
