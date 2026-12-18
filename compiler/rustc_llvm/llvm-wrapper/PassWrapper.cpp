@@ -943,6 +943,17 @@ extern "C" LLVMRustResult LLVMRustOptimize(
       return LLVMRustResult::Failure;
     }
   } else {
+    ModulePassManager ExtraPassesMPM;
+    if (ExtraPassesLen) {
+      if (auto Err = PB.parsePassPipeline(
+              ExtraPassesMPM, StringRef(ExtraPasses, ExtraPassesLen))) {
+        std::string ErrMsg = toString(std::move(Err));
+        LLVMRustSetLastError(ErrMsg.c_str());
+        return LLVMRustResult::Failure;
+      }
+    }
+    bool ExtraPassesAdded = false;
+
     if (!NoPrepopulatePasses) {
       for (const auto &C : PipelineStartEPCallbacks)
         PB.registerPipelineStartEPCallback(C);
@@ -964,6 +975,11 @@ extern "C" LLVMRustResult LLVMRustOptimize(
             // bitcode for embedding is obtained after performing
             // `ThinLTOPreLinkDefaultPipeline`.
             MPM.addPass(PB.buildThinLTOPreLinkDefaultPipeline(OptLevel));
+            // Embedded bitcode must include user passes such as lower-atomic.
+            if (ExtraPassesLen) {
+              MPM.addPass(std::move(ExtraPassesMPM));
+              ExtraPassesAdded = true;
+            }
             MPM.addPass(ThinLTOBitcodeWriterPass(
                 ThinLTODataOS,
                 ThinLTOSummaryBufferRef ? &ThinLinkDataOS : nullptr));
@@ -1004,13 +1020,8 @@ extern "C" LLVMRustResult LLVMRustOptimize(
         C(MPM, OptLevel, ThinOrFullLTOPhase::None);
     }
 
-    if (ExtraPassesLen) {
-      if (auto Err = PB.parsePassPipeline(
-              MPM, StringRef(ExtraPasses, ExtraPassesLen))) {
-        std::string ErrMsg = toString(std::move(Err));
-        LLVMRustSetLastError(ErrMsg.c_str());
-        return LLVMRustResult::Failure;
-      }
+    if (ExtraPassesLen && !ExtraPassesAdded) {
+      MPM.addPass(std::move(ExtraPassesMPM));
     }
 
     if (NeedThinLTOBufferPasses) {
